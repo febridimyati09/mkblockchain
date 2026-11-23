@@ -1,5 +1,11 @@
 # INTEGRASI FRONT END & WEB3
 
+## Rancangan Alur Aplikasi (Flowchart)
+
+Berikut adalah alur interaksi pengguna pada dApp **CertiChain**, mulai dari inisialisasi koneksi jaringan lokal, menghubungkan dompet MetaMask, hingga proses pembacaan dan penulisan data ke *smart contract*:
+
+![Flowchart](<Untitled Diagram.drawio.png>)
+
 ## Langkah Praktikum
 
 1. Cek instalasi Node.js dan NPM (`node -v`, `npm -v`)
