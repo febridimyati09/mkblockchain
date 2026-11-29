@@ -188,6 +188,11 @@ async function prosesCabutIjazah() {
 - **Bukti:** Pada versi awal `app.js`, fungsi `muatStatus()` hanya memanggil `kontrak.verifikasiIjazah("IJZ-2026-001")` secara statis tanpa menyediakan kolom input pencarian nomor ijazah lain.
 - **Rekomendasi:** Tambahkan elemen `<input>` pencarian nomor ijazah di `index.html` dan baca nilainya secara dinamis saat tombol verifikasi ditekan.
 - **Perbaikan:** Menambahkan elemen `<input id="inputCariIjazah">` pada `index.html` dan mengganti fungsi statis menjadi `verifikasiSatuIjazah()` pada `app.js` yang mendukung pencarian bebas serta tombol `Enter`, lengkap dengan tampilan status validasi dan alasan pencabutan.
+
+- **Bukti Hasil Uji Ulang Setelah Perbaikan:**
+
+![alt text](ScreenRecording2026-11-29175012-ezgif.com-video-to-gif-converter.gif)
+
 - **Status:** **Diperbaiki**
 
 ### Temuan 4: Tombol Transaksi Admin Tetap Aktif untuk Akun Bukan-Admin (`hubungkanWallet`)
