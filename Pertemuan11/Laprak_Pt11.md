@@ -30,9 +30,9 @@ Menambahkan komponen form **Cabut Status Ijazah (Write Transaction)** yang terdi
 
 Berikut adalah tangkapan layar aplikasi dApp CertiChain setelah transaksi pencabutan sertifikat `IJZ-2026-002` dikonfirmasi di MetaMask pada jaringan Hardhat Local:
 
-![alt text](<Screenshot 2026-11-20 163933.png>)
+![alt text](<Screenshot 2026-11-29 162706.png>)
 
-![alt text](<Screenshot 2026-11-20 163950.png>)
+![alt text](<Screenshot 2026-11-29 162831.png>)
 
 **Detail Hasil Transaksi:**
 * **Nomor Ijazah Dicabut:** `IJZ-2026-002` (Yu Jimin — Sistem Informasi)

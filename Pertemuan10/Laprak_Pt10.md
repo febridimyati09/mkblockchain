@@ -32,6 +32,8 @@ Berikut adalah tangkapan layar aplikasi dApp CertiChain setelah berhasil terhubu
 
 ![Hasil Dashboard](image.png)
 
+![alt text](image-1.png)
+
 **Analisis Hasil:**
 * Alamat `Admin Kampus` (`0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266`) berhasil dibaca otomatis saat halaman dimuat.
 * Tombol **Muat Detail Ijazah #1** berhasil menampilkan data sertifikat pertama dengan status **Valid**.

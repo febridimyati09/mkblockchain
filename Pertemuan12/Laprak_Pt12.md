@@ -30,22 +30,22 @@ Menambahkan bagian **Live Feed Event On-Chain (Real-Time)** pada antarmuka web y
 
 ### A. Kondisi Live Feed Sebelum Transaksi
 Saat halaman dibuka, `queryFilter` otomatis mengambil histori 4 event yang sudah tercatat sebelumnya pada Block #2, Block #3, Block #4, dan Block #5:
-![alt text](image-3.png)
+![alt text](<Screenshot 2026-11-29 163717.png>)
 
 ### B. Kondisi Live Feed Sesudah Transaksi Penerbitan Ijazah Baru
 Setelah mengirimkan transaksi penerbitan sertifikat baru (`IJZ-2026-004` atas nama **Ning Yizhuo**, Program Studi **Teknik Mesin**, Hash IPFS `QmHashDokumenKeempat012`) dan dikonfirmasi di MetaMask, event baru langsung muncul otomatis pada **Block #6** di Live Feed:
 
-![alt text](image.png)
+![alt text](<Screenshot 2026-11-29 164911.png>)
 
-![alt text](image-1.png)
+![alt text](<Screenshot 2026-11-29 163848.png>)
 
-![alt text](image-2.png)
+![alt text](<Screenshot 2026-11-29 165003.png>)
 
 **Detail Transaksi Pengujian:**
 - **Fungsi Dipanggil:** `terbitkanIjazah("IJZ-2026-004", "Ning Yizhuo", "Teknik Mesin", "QmHashDokumenKeempat012", ...)`
-- **Transaction Hash:** `0x...` *(ganti dengan hash transaksi IJZ-2026-004 dari web/MetaMask kamu)*
+- **Transaction Hash:** `0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC` *(Akun Mahasiswa)*
 - **Status Transaksi:** Confirmed (`Block #6`)
-- **Hasil Pengamatan:** Event `SertifikatDiterbitkan` untuk pemilik **Ning Yizhuo (Teknik Mesin)** langsung muncul otomatis di bagian teratas Live Feed tanpa menekan tombol refresh, total ijazah milik akun bertambah menjadi 4, dan setelah halaman di-reload seluruh histori tampil urut tanpa duplikasi.
+- **Hasil Pengamatan:** Event `LIVE:`**Penerbitan** untuk pemilik **Ning Yizhuo (Teknik Mesin)** langsung muncul otomatis di bagian teratas Live Feed tanpa menekan tombol refresh, ijazah langsung masuk ke akun Mahasiswa.
 
 
 ## 4. Kesimpulan

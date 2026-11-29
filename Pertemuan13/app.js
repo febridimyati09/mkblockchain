@@ -1,4 +1,5 @@
-// ---------- Elemen Tampilan ----------
+// ---------- 1. Referensi Elemen DOM ----------
+const btnConnect = document.getElementById("btnConnect");
 const elAddress = document.getElementById("address");
 const elSaldo = document.getElementById("saldo");
 const elAdmin = document.getElementById("admin");
@@ -7,12 +8,16 @@ const elDaftar = document.getElementById("daftar");
 const elJumlah = document.getElementById("jumlah");
 const elTx = document.getElementById("elTx");
 const elFeed = document.getElementById("elFeed");
-const pilihIjazah = document.getElementById("pilihIjazah");
-const btnKirim = document.getElementById("btnKirim");
-const btnTerbitkan = document.getElementById("btnTerbitkan");
-const filterEvent = document.getElementById("filterEvent");
 
-// ---------- ABI Lengkap (View, Write, dan Events) ----------
+const inputCariIjazah = document.getElementById("inputCariIjazah");
+const pilihIjazah = document.getElementById("pilihIjazah");
+const filterEvent = document.getElementById("filterEvent");
+const btnTerbitkan = document.getElementById("btnTerbitkan");
+const btnKirim = document.getElementById("btnKirim");
+
+// ---------- 2. Konfigurasi Smart Contract ----------
+const alamatKontrak = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+
 const abi = [
   "function adminKampus() view returns (address)",
   "function verifikasiIjazah(string _nomorIjazah) view returns (string namaPemilik, string programStudi, string hashDokumen, address mahasiswa, uint256 tanggalTerbit, bool isValid, string alasanPencabutan, uint256 waktuPencabutan)",
@@ -23,330 +28,482 @@ const abi = [
   "event SertifikatDicabut(string indexed nomorIjazah, string alasan, uint256 waktu)"
 ];
 
-// ---------- Hubungkan Contract (Read Mode) ----------
-const alamatKontrak = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
-const provider = new ethers.BrowserProvider(window.ethereum);
-const kontrak = new ethers.Contract(alamatKontrak, abi, provider);
+let provider = null;
+let signer = null;
+let kontrakBaca = null;
 let kontrakTulis = null;
+let akunAktif = null;
 
-// ---------- Connect Wallet & Siapkan Signer ----------
-async function connectWallet() {
-  try {
-    const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
-    const akunAktif = accounts[0];
-    elAddress.innerText = akunAktif;
-    document.getElementById("inputMhsBaru").value = akunAktif;
+// Cache pemetaan hash nomorIjazah -> { nomor, nama, prodi }
+const petaSertifikat = new Map();
 
-    const balanceWei = await provider.getBalance(akunAktif);
-    elSaldo.innerText = `${ethers.formatEther(balanceWei)} ETH`;
-
-    const signer = await provider.getSigner();
-    kontrakTulis = kontrak.connect(signer);
-
-    btnKirim.disabled = false;
-    btnTerbitkan.disabled = false;
-    elTx.innerText = "Status Transaksi: Siap mengirim transaksi.";
-
-    await muatDashboard();
-  } catch (err) {
-    console.error(err);
-    alert("Gagal menghubungkan MetaMask!");
-  }
+function setStatusTx(pesan, tipe = "normal") {
+  elTx.innerText = pesan;
+  elTx.className = "tx-banner";
+  if (tipe === "error") elTx.classList.add("tx-error");
+  if (tipe === "success") elTx.classList.add("tx-success");
 }
-document.getElementById("btnConnect").onclick = connectWallet;
 
-// ---------- Baca Satu Data ----------
-async function muatStatus() {
-  elStatus.innerText = "Memuat...";
-  try {
-    const data = await kontrak.verifikasiIjazah("IJZ-2026-001");
-    const statusTeks = data.isValid ? "Valid" : `Dicabut (${data.alasanPencabutan})`;
-    elStatus.innerText = `${data.namaPemilik} — ${data.programStudi} — Status: ${statusTeks}`;
-  } catch (e) {
-    elStatus.innerText = "Gagal memuat detail ijazah.";
-    console.error(e);
-  }
+function formatTanggal(unixSeconds) {
+  const angka = Number(unixSeconds);
+  if (!angka) return "-";
+  return new Date(angka * 1000).toLocaleString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
 }
-document.getElementById("btnMuat").onclick = muatStatus;
 
-// ---------- Dashboard Banyak Data & Isi Dropdown Dinamis ----------
-async function muatDashboard() {
-  elDaftar.innerText = "Memuat...";
+// ---------- 3. Pertemuan 9: Connect Wallet & Cek Jaringan ----------
+async function hubungkanWallet() {
+  if (!window.ethereum) {
+    alert("MetaMask tidak terdeteksi. Pasang ekstensi MetaMask terlebih dahulu.");
+    return;
+  }
+
   try {
+    await window.ethereum.request({ method: "eth_requestAccounts" });
+
+    provider = new ethers.BrowserProvider(window.ethereum);
     const net = await provider.getNetwork();
     if (net.chainId !== 31337n) {
-      elDaftar.innerText = "Pindah ke jaringan Hardhat Local dulu.";
+      setStatusTx("Jaringan salah! Pindahkan MetaMask ke Hardhat Local (Chain ID 31337).", "error");
       return;
     }
 
-    const accounts = await window.ethereum.request({ method: "eth_accounts" });
-    if (accounts.length === 0) {
-      elDaftar.innerText = "Silakan klik Connect Wallet terlebih dahulu.";
-      return;
-    }
+    signer = await provider.getSigner();
+    akunAktif = await signer.getAddress();
+    const saldoWei = await provider.getBalance(akunAktif);
 
-    const daftarNomor = await kontrak.lihatIjazahMahasiswa(accounts[0]);
-    elJumlah.innerText = daftarNomor.length.toString();
+    elAddress.innerText = akunAktif;
+    elSaldo.innerText = `${Number(ethers.formatEther(saldoWei)).toFixed(4)} ETH`;
+    btnConnect.innerText = `${akunAktif.slice(0, 6)}...${akunAktif.slice(-4)}`;
 
-    if (daftarNomor.length === 0) {
-      elDaftar.innerText = "Belum ada sertifikat untuk akun ini.";
-      pilihIjazah.innerHTML = `<option value="">-- Tidak ada ijazah --</option>`;
-      return;
-    }
+    kontrakBaca = new ethers.Contract(alamatKontrak, abi, provider);
+    kontrakTulis = kontrakBaca.connect(signer);
 
-    const hasil = await Promise.all(
-      daftarNomor.map((nomor) => kontrak.verifikasiIjazah(nomor))
-    );
+    const adminOnChain = await kontrakBaca.adminKampus();
+    elAdmin.innerText = adminOnChain;
 
-    // Perbaikan Audit UI: Perbarui dropdown pencabutan secara dinamis
-    pilihIjazah.innerHTML = `<option value="">-- Pilih Ijazah --</option>`;
+    btnTerbitkan.disabled = false;
+    btnKirim.disabled = false;
 
-    elDaftar.innerHTML = hasil.map((cert, index) => {
-      const nomorIjazah = daftarNomor[index];
-      const statusTeks = cert.isValid ? "Valid" : `Dicabut (${cert.alasanPencabutan})`;
-      const tgl = new Date(Number(cert.tanggalTerbit) * 1000).toLocaleString("id-ID");
+    setStatusTx("Wallet terhubung ke Hardhat Local. Siap melakukan transaksi.", "success");
 
-      if (cert.isValid) {
-        pilihIjazah.insertAdjacentHTML(
-          "beforeend",
-          `<option value="${nomorIjazah}">${nomorIjazah} (${cert.namaPemilik})</option>`
-        );
-      }
-
-      return `<div class="kartu" style="border: 1px solid #ccc; padding: 10px; margin-top: 8px;">
-        <strong>${nomorIjazah}</strong> — ${cert.namaPemilik} (${cert.programStudi})<br>
-        Hash: ${cert.hashDokumen} | Terbit: ${tgl} | Status: <b>${statusTeks}</b>
-      </div>`;
-    }).join("");
-  } catch (e) {
-    elDaftar.innerText = "Gagal membaca dashboard: cek alamat contract dan ABI.";
-    console.error(e);
+    await Promise.all([
+      muatDashboard(),
+      verifikasiSatuIjazah(),
+      muatFeed()
+    ]);
+  } catch (err) {
+    setStatusTx("Koneksi wallet dibatalkan: " + (err.reason || err.message), "error");
   }
 }
-document.getElementById("btnRefresh").onclick = muatDashboard;
 
-// ---------- Write 1: Terbitkan Ijazah Baru (Dengan Validasi Ketat UI) ----------
-async function kirimTerbitkanIjazah() {
-  const nomor = document.getElementById("inputNomorBaru").value.trim();
+btnConnect.addEventListener("click", hubungkanWallet);
+
+// ---------- 4. Verifikasi Bebas Berdasarkan Input Nomor ----------
+async function verifikasiSatuIjazah() {
+  if (!kontrakBaca) {
+    elStatus.innerHTML = `<span class="empty-state">Hubungkan wallet terlebih dahulu untuk membaca smart contract.</span>`;
+    return;
+  }
+
+  const nomorCari = inputCariIjazah.value.trim().toUpperCase();
+  inputCariIjazah.value = nomorCari;
+
+  if (!nomorCari) {
+    elStatus.innerHTML = `<span style="color: var(--danger); font-weight: 600;">Masukkan nomor ijazah yang ingin diverifikasi (contoh: IJZ-2026-001).</span>`;
+    return;
+  }
+
+  elStatus.innerHTML = `<span class="empty-state">Memeriksa data <strong>${nomorCari}</strong> di blockchain...</span>`;
+
+  try {
+    const data = await kontrakBaca.verifikasiIjazah(nomorCari);
+
+    // Simpan ke peta lookup agar event pencabutan punya data nama & prodi
+    petaSertifikat.set(ethers.id(nomorCari), {
+      nomor: nomorCari,
+      nama: data.namaPemilik,
+      prodi: data.programStudi
+    });
+
+    const badgeHtml = data.isValid
+      ? `<span class="badge badge-valid">VALID • TERVERIFIKASI</span>`
+      : `<span class="badge badge-revoked">DICABUT</span>`;
+
+    const infoCabutHtml = !data.isValid
+      ? `
+        <div>
+          <div class="verify-item-label">Alasan Pencabutan</div>
+          <div class="verify-item-val" style="color: var(--danger);">${data.alasanPencabutan}</div>
+        </div>
+        <div>
+          <div class="verify-item-label">Waktu Pencabutan</div>
+          <div class="verify-item-val">${formatTanggal(data.waktuPencabutan)}</div>
+        </div>
+      `
+      : "";
+
+    elStatus.innerHTML = `
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <div>
+          <span class="kartu-nomor">${nomorCari}</span>
+          <strong style="margin-left: 8px; font-size: 1rem;">${data.namaPemilik}</strong>
+        </div>
+        ${badgeHtml}
+      </div>
+      <div class="verify-detail-grid">
+        <div>
+          <div class="verify-item-label">Program Studi</div>
+          <div class="verify-item-val">${data.programStudi}</div>
+        </div>
+        <div>
+          <div class="verify-item-label">Tanggal Terbit</div>
+          <div class="verify-item-val">${formatTanggal(data.tanggalTerbit)}</div>
+        </div>
+        <div>
+          <div class="verify-item-label">Hash Dokumen (IPFS)</div>
+          <div class="verify-item-val mono">${data.hashDokumen}</div>
+        </div>
+        <div>
+          <div class="verify-item-label">Wallet Pemilik</div>
+          <div class="verify-item-val mono">${data.mahasiswa}</div>
+        </div>
+        ${infoCabutHtml}
+      </div>
+    `;
+  } catch (err) {
+    elStatus.innerHTML = `
+      <div style="color: var(--danger); font-weight: 600;">
+        Ijazah dengan nomor "${nomorCari}" tidak ditemukan atau belum terdaftar di smart contract.
+      </div>
+    `;
+  }
+}
+
+document.getElementById("btnMuat").addEventListener("click", verifikasiSatuIjazah);
+inputCariIjazah.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") verifikasiSatuIjazah();
+});
+
+// ---------- 5. Dashboard Banyak Data (Promise.all) ----------
+async function muatDashboard() {
+  if (!kontrakBaca || !akunAktif) return;
+
+  elDaftar.innerHTML = `<p class="empty-state">Memuat daftar ijazah dari blockchain...</p>`;
+
+  try {
+    const daftarNomor = await kontrakBaca.lihatIjazahMahasiswa(akunAktif);
+    elJumlah.innerText = `${daftarNomor.length} Sertifikat`;
+
+    if (daftarNomor.length === 0) {
+      elDaftar.innerHTML = `<p class="empty-state">Belum ada ijazah yang terdaftar untuk alamat wallet ini.</p>`;
+      pilihIjazah.innerHTML = `<option value="">-- Tidak ada ijazah valid pada akun ini --</option>`;
+      return;
+    }
+
+    const detailList = await Promise.all(
+      daftarNomor.map((nomor) => kontrakBaca.verifikasiIjazah(nomor))
+    );
+
+    // Simpan seluruh sertifikat akun ke peta lookup
+    daftarNomor.forEach((nomor, idx) => {
+      petaSertifikat.set(ethers.id(nomor), {
+        nomor,
+        nama: detailList[idx].namaPemilik,
+        prodi: detailList[idx].programStudi
+      });
+    });
+
+    elDaftar.innerHTML = detailList
+      .map((item, idx) => {
+        const nomor = daftarNomor[idx];
+        const statusBadge = item.isValid
+          ? `<span class="badge badge-valid">Valid</span>`
+          : `<span class="badge badge-revoked">Dicabut</span>`;
+
+        const catatanCabut = !item.isValid
+          ? `<div style="color: var(--danger);"><strong>Alasan Cabut:</strong> ${item.alasanPencabutan} (${formatTanggal(item.waktuPencabutan)})</div>`
+          : "";
+
+        return `
+          <div class="kartu">
+            <div class="kartu-top">
+              <span class="kartu-nomor">${nomor}</span>
+              ${statusBadge}
+            </div>
+            <div class="kartu-nama">${item.namaPemilik}</div>
+            <div class="kartu-prodi">${item.programStudi}</div>
+            <div class="kartu-meta">
+              <div><strong>Hash IPFS:</strong> <span class="mono">${item.hashDokumen}</span></div>
+              <div><strong>Terbit:</strong> ${formatTanggal(item.tanggalTerbit)}</div>
+              ${catatanCabut}
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    const opsiValid = daftarNomor.filter((_, idx) => detailList[idx].isValid);
+    if (opsiValid.length === 0) {
+      pilihIjazah.innerHTML = `<option value="">-- Semua ijazah sudah dicabut --</option>`;
+    } else {
+      pilihIjazah.innerHTML =
+        `<option value="">-- Pilih Nomor Ijazah Valid --</option>` +
+        opsiValid.map((nomor) => `<option value="${nomor}">${nomor}</option>`).join("");
+    }
+  } catch (err) {
+    elDaftar.innerHTML = `<p style="color: var(--danger);">Gagal memuat dashboard: pastikan kontrak sudah ter-deploy di alamat yang benar.</p>`;
+    console.error(err);
+  }
+}
+
+document.getElementById("btnRefresh").addEventListener("click", muatDashboard);
+
+// ---------- 6. Form Write + Audit Validasi Ketat ----------
+async function prosesTerbitkanIjazah() {
+  if (!kontrakTulis) {
+    setStatusTx("Hubungkan wallet terlebih dahulu!", "error");
+    return;
+  }
+
+  const nomor = document.getElementById("inputNomorBaru").value.trim().toUpperCase();
   const nama = document.getElementById("inputNamaBaru").value.trim();
   const prodi = document.getElementById("inputProdiBaru").value.trim();
   const hashDok = document.getElementById("inputHashBaru").value.trim();
   const alamatMhs = document.getElementById("inputMhsBaru").value.trim();
 
-  // Perbaikan Audit UI: Validasi input kosong, format nomor ijazah, dan alamat Ethereum
   if (!nomor || !nama || !prodi || !hashDok || !alamatMhs) {
-    elTx.innerText = "Status Transaksi (Ditolak UI): Semua field penerbitan wajib diisi!";
+    setStatusTx("Validasi Gagal: Semua kolom penerbitan wajib diisi!", "error");
     return;
   }
 
   if (!/^IJZ-\d{4}-\d{3}$/.test(nomor)) {
-    elTx.innerText = "Status Transaksi (Ditolak UI): Format nomor ijazah harus IJZ-YYYY-NNN (contoh: IJZ-2026-005)!";
+    setStatusTx("Validasi Gagal: Format nomor harus IJZ-YYYY-NNN (contoh: IJZ-2026-005).", "error");
     return;
   }
 
   if (!ethers.isAddress(alamatMhs)) {
-    elTx.innerText = "Status Transaksi (Ditolak UI): Alamat wallet mahasiswa tidak valid (bukan format 0x... 42 karakter)!";
+    setStatusTx("Validasi Gagal: Alamat wallet mahasiswa tidak valid!", "error");
     return;
   }
 
   try {
-    btnTerbitkan.disabled = true;
-    elTx.innerText = "Status Transaksi: Menunggu tanda tangan di MetaMask...";
-
+    setStatusTx("Menunggu tanda tangan transaksi penerbitan di MetaMask...");
     const tx = await kontrakTulis.terbitkanIjazah(nomor, nama, prodi, hashDok, alamatMhs);
-    elTx.innerText = "Status Transaksi: Transaksi dikirim (pending), menunggu konfirmasi...";
 
+    setStatusTx(`Transaksi dikirim (${tx.hash.slice(0, 12)}...), menunggu konfirmasi block...`);
     const receipt = await tx.wait();
+
     if (receipt.status === 1) {
-      elTx.innerText = `Status Transaksi: Ijazah ${nomor} berhasil diterbitkan! Hash: ${tx.hash}`;
-      await muatDashboard();
-    }
-  } catch (e) {
-    if (e.code === 4001 || e.code === "ACTION_REJECTED") {
-      elTx.innerText = "Status Transaksi: Transaksi dibatalkan pengguna.";
+      petaSertifikat.set(ethers.id(nomor), { nomor, nama, prodi });
+      setStatusTx(`Berhasil menerbitkan ${nomor}! Hash Tx: ${tx.hash}`, "success");
+
+      document.getElementById("inputNomorBaru").value = "";
+      document.getElementById("inputNamaBaru").value = "";
+      document.getElementById("inputProdiBaru").value = "";
+      document.getElementById("inputHashBaru").value = "";
+      inputCariIjazah.value = nomor;
+
+      await Promise.all([muatDashboard(), verifikasiSatuIjazah()]);
     } else {
-      elTx.innerText = `Status Transaksi: Gagal menerbitkan (${e.reason || e.shortMessage || "revert"}).`;
-      console.error(e);
+      setStatusTx("Transaksi gagal (revert) di jaringan.", "error");
     }
-  } finally {
-    btnTerbitkan.disabled = false;
+  } catch (err) {
+    if (err.code === 4001 || err.code === "ACTION_REJECTED") {
+      setStatusTx("Transaksi penerbitan dibatalkan pengguna di MetaMask.", "error");
+    } else {
+      setStatusTx("Gagal menerbitkan: " + (err.reason || "Pastikan akun Anda adalah Admin Kampus & nomor belum terdaftar."), "error");
+    }
   }
 }
-document.getElementById("btnTerbitkan").onclick = kirimTerbitkanIjazah;
 
-// ---------- Write 2: Cabut Status Ijazah ----------
-async function kirimCabutIjazah() {
-  const nomorIjazah = pilihIjazah.value;
+btnTerbitkan.addEventListener("click", prosesTerbitkanIjazah);
+
+async function prosesCabutIjazah() {
+  if (!kontrakTulis) {
+    setStatusTx("Hubungkan wallet terlebih dahulu!", "error");
+    return;
+  }
+
+  const nomor = pilihIjazah.value.trim();
   const alasan = document.getElementById("inputAlasan").value.trim();
 
-  if (!nomorIjazah || !alasan) {
-    elTx.innerText = "Status Transaksi (Ditolak UI): Pilih nomor ijazah dan isi alasan pencabutan dulu!";
+  if (!nomor) {
+    setStatusTx("Validasi Gagal: Pilih nomor ijazah yang akan dicabut terlebih dahulu.", "error");
     return;
   }
 
-  if (alasan.length < 5) {
-    elTx.innerText = "Status Transaksi (Ditolak UI): Alasan pencabutan minimal 5 karakter!";
+  if (!alasan) {
+    setStatusTx("Validasi Gagal: Alasan pencabutan wajib diisi!", "error");
     return;
   }
 
   try {
-    btnKirim.disabled = true;
-    elTx.innerText = "Status Transaksi: Menunggu tanda tangan di MetaMask...";
+    setStatusTx("Menunggu tanda tangan transaksi pencabutan di MetaMask...");
+    const tx = await kontrakTulis.cabutIjazah(nomor, alasan);
 
-    const tx = await kontrakTulis.cabutIjazah(nomorIjazah, alasan);
-    elTx.innerText = "Status Transaksi: Transaksi dikirim (pending), menunggu konfirmasi...";
-
+    setStatusTx(`Transaksi dikirim (${tx.hash.slice(0, 12)}...), menunggu konfirmasi block...`);
     const receipt = await tx.wait();
+
     if (receipt.status === 1) {
-      elTx.innerText = `Status Transaksi: Ijazah ${nomorIjazah} dicabut! Hash: ${tx.hash}`;
-      await muatDashboard();
-      await muatStatus();
-    }
-  } catch (e) {
-    if (e.code === 4001 || e.code === "ACTION_REJECTED") {
-      elTx.innerText = "Status Transaksi: Transaksi dibatalkan pengguna.";
+      setStatusTx(`Ijazah ${nomor} berhasil dicabut! Hash Tx: ${tx.hash}`, "success");
+      document.getElementById("inputAlasan").value = "";
+      inputCariIjazah.value = nomor;
+
+      await Promise.all([muatDashboard(), verifikasiSatuIjazah()]);
     } else {
-      elTx.innerText = `Status Transaksi: Gagal mencabut (${e.reason || e.shortMessage || "revert"}).`;
-      console.error(e);
+      setStatusTx("Transaksi pencabutan gagal (revert).", "error");
     }
-  } finally {
-    btnKirim.disabled = false;
+  } catch (err) {
+    if (err.code === 4001 || err.code === "ACTION_REJECTED") {
+      setStatusTx("Transaksi pencabutan dibatalkan pengguna di MetaMask.", "error");
+    } else {
+      setStatusTx("Gagal mencabut: " + (err.reason || "Hanya Admin Kampus yang dapat mencabut ijazah."), "error");
+    }
   }
 }
-document.getElementById("btnKirim").onclick = kirimCabutIjazah;
 
-// ---------- Helper Tampilan Live Feed ----------
-function tambahKeFeedAtas(teks, blockNum) {
+btnKirim.addEventListener("click", prosesCabutIjazah);
+
+// ---------- 7. Live Feed Event (Dengan Nama & Prodi pada Pencabutan) ----------
+function formatTeksPencabutan(hashNomor, alasan, waktu) {
+  const info = petaSertifikat.get(hashNomor);
+  const identitas = info
+    ? `<strong>${info.nama}</strong> (${info.prodi})`
+    : `Sertifikat <span class="mono">${hashNomor.slice(0, 10)}...</span>`;
+
+  return `<strong style="color: var(--danger);">Pencabutan:</strong> ${identitas} — Alasan: "${alasan}" pada ${formatTanggal(waktu)}`;
+}
+
+function renderItemFeed(teks, isBaru = false) {
+  const tag = isBaru
+    ? `<span class="feed-tag-new">LIVE</span>`
+    : `<span class="feed-tag-hist">HISTORI</span>`;
+  const html = `<div class="item">${tag} ${teks}</div>`;
+
   if (elFeed.innerText.includes("Memuat histori") || elFeed.innerText.includes("Belum ada event")) {
     elFeed.innerHTML = "";
   }
-  elFeed.insertAdjacentHTML(
-    "afterbegin",
-    `<div class="item" style="padding: 6px; border-bottom: 1px dashed #ccc;">
-      <strong>[Baru - Block #${blockNum}]</strong> ${teks}
-    </div>`
-  );
-}
 
-function tambahKeFeedAkhir(teks, blockNum) {
-  if (elFeed.innerText.includes("Memuat histori") || elFeed.innerText.includes("Belum ada event")) {
-    elFeed.innerHTML = "";
+  if (isBaru) {
+    elFeed.insertAdjacentHTML("afterbegin", html);
+  } else {
+    elFeed.insertAdjacentHTML("beforeend", html);
   }
-  elFeed.insertAdjacentHTML(
-    "beforeend",
-    `<div class="item" style="padding: 6px; border-bottom: 1px dashed #ccc;">
-      <span style="color: #555;">[Histori - Block #${blockNum}]</span> ${teks}
-    </div>`
-  );
 }
 
-// ---------- Muat Histori & Pasang Listener ----------
-async function muatFeedSemua() {
-  elFeed.innerText = "Memuat histori event...";
+async function muatFeed() {
+  if (!kontrakBaca) return;
+
+  kontrakBaca.removeAllListeners("SertifikatDiterbitkan");
+  kontrakBaca.removeAllListeners("SertifikatDicabut");
+
+  elFeed.innerHTML = "Memuat histori event...";
+  const modeFilter = filterEvent.value;
+
   try {
-    const logTerbit = await kontrak.queryFilter("SertifikatDiterbitkan", 0, "latest");
-    const logCabut = await kontrak.queryFilter("SertifikatDicabut", 0, "latest");
+    // Selalu muat event penerbitan untuk membangun peta hash nomorIjazah -> { nama, prodi }
+    const evTerbitSemua = await kontrakBaca.queryFilter("SertifikatDiterbitkan", 0, "latest");
 
-    const semuaLog = [
-      ...logTerbit.map((e) => ({
-        blockNumber: e.blockNumber,
-        logIndex: e.index,
-        teks: `🟢 <b>SertifikatDiterbitkan</b> — Pemilik: <b>${e.args.namaPemilik}</b> (${e.args.programStudi}) | Mahasiswa: ${e.args.mahasiswa.slice(0, 10)}...`
-      })),
-      ...logCabut.map((e) => ({
-        blockNumber: e.blockNumber,
-        logIndex: e.index,
-        teks: `🔴 <b>SertifikatDicabut</b> — Alasan: <b>${e.args.alasan}</b> | Waktu: ${new Date(Number(e.args.waktu) * 1000).toLocaleTimeString("id-ID")}`
-      }))
-    ].sort((a, b) => a.blockNumber - b.blockNumber || a.logIndex - b.logIndex);
+    // Jika ada akun mahasiswa yang belum ter-cache, ambil daftar nomornya agar pencabutan selalu punya nama
+    const daftarMhsUnik = [...new Set(evTerbitSemua.map((e) => e.args.mahasiswa))];
+    await Promise.all(
+      daftarMhsUnik.map(async (mhs) => {
+        try {
+          const nomorList = await kontrakBaca.lihatIjazahMahasiswa(mhs);
+          const detailList = await Promise.all(nomorList.map((n) => kontrakBaca.verifikasiIjazah(n)));
+          nomorList.forEach((n, i) => {
+            petaSertifikat.set(ethers.id(n), {
+              nomor: n,
+              nama: detailList[i].namaPemilik,
+              prodi: detailList[i].programStudi
+            });
+          });
+        } catch (_) {}
+      })
+    );
 
-    if (semuaLog.length === 0) {
-      elFeed.innerText = "Belum ada event tercatat.";
+    if (modeFilter === "SEMUA") {
+      const evCabut = await kontrakBaca.queryFilter("SertifikatDicabut", 0, "latest");
+
+      const gabungan = [
+        ...evTerbitSemua.map((e) => ({
+          block: e.blockNumber,
+          idx: e.index,
+          teks: `<strong>Penerbitan:</strong> ${e.args.namaPemilik} (${e.args.programStudi}) → Wallet <span class="mono">${e.args.mahasiswa.slice(0, 10)}...</span>`
+        })),
+        ...evCabut.map((e) => {
+          const hashNomor = e.args.nomorIjazah.hash || e.topics[1];
+          return {
+            block: e.blockNumber,
+            idx: e.index,
+            teks: formatTeksPencabutan(hashNomor, e.args.alasan, e.args.waktu)
+          };
+        })
+      ].sort((a, b) => a.block - b.block || a.idx - b.idx);
+
+      if (gabungan.length === 0) {
+        elFeed.innerHTML = "Belum ada event tercatat di blockchain.";
+      } else {
+        elFeed.innerHTML = "";
+        gabungan.forEach((item) => renderItemFeed(item.teks, false));
+      }
+
+      kontrakBaca.on("SertifikatDiterbitkan", (_nomor, nama, prodi, mhs) => {
+        renderItemFeed(
+          `<strong>Penerbitan:</strong> ${nama} (${prodi}) → Wallet <span class="mono">${mhs.slice(0, 10)}...</span>`,
+          true
+        );
+      });
+
+      kontrakBaca.on("SertifikatDicabut", (nomorIndexed, alasan, waktu, payload) => {
+        const hashNomor = nomorIndexed?.hash || payload?.log?.topics?.[1] || "";
+        renderItemFeed(formatTeksPencabutan(hashNomor, alasan, waktu), true);
+      });
     } else {
-      elFeed.innerHTML = "";
-      semuaLog.forEach((item) => tambahKeFeedAkhir(item.teks, item.blockNumber));
-    }
-  } catch (e) {
-    elFeed.innerText = "Gagal memuat histori event.";
-    console.error(e);
-  }
-}
+      const targetAddress =
+        modeFilter === "ADMIN"
+          ? "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+          : "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
-// ---------- Filter Indexed per Mahasiswa ----------
-async function terapkanFilterFeed() {
-  const pilihan = filterEvent.value;
-  if (pilihan === "SEMUA") {
-    await muatFeedSemua();
-    return;
-  }
+      const filterTerbit = kontrakBaca.filters.SertifikatDiterbitkan(null, null, null, targetAddress);
+      const hasil = await kontrakBaca.queryFilter(filterTerbit, 0, "latest");
 
-  elFeed.innerText = "Memfilter event berdasarkan parameter indexed...";
-  try {
-    const targetAddress =
-      pilihan === "ADMIN"
-        ? "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
-        : "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+      if (hasil.length === 0) {
+        elFeed.innerHTML = `Belum ada event penerbitan untuk filter ${targetAddress.slice(0, 10)}...`;
+      } else {
+        elFeed.innerHTML = "";
+        hasil.forEach((e) => {
+          renderItemFeed(
+            `<strong>Penerbitan Terfilter:</strong> ${e.args.namaPemilik} (${e.args.programStudi}) → <span class="mono">${e.args.mahasiswa}</span>`,
+            false
+          );
+        });
+      }
 
-    const filter = kontrak.filters.SertifikatDiterbitkan(null, null, null, targetAddress);
-    const hasil = await kontrak.queryFilter(filter, 0, "latest");
-
-    if (hasil.length === 0) {
-      elFeed.innerText = `Belum ada event SertifikatDiterbitkan untuk alamat ${targetAddress.slice(0, 10)}...`;
-    } else {
-      elFeed.innerHTML = "";
-      hasil.forEach((e) => {
-        const teks = `🟢 <b>[Filter Indexed] SertifikatDiterbitkan</b> — Pemilik: <b>${e.args.namaPemilik}</b> (${e.args.programStudi})`;
-        tambahKeFeedAkhir(teks, e.blockNumber);
+      kontrakBaca.on(filterTerbit, (_nomor, nama, prodi, mhs) => {
+        renderItemFeed(
+          `<strong>Penerbitan Terfilter:</strong> ${nama} (${prodi}) → <span class="mono">${mhs}</span>`,
+          true
+        );
       });
     }
-  } catch (e) {
-    elFeed.innerText = "Gagal menerapkan filter indexed.";
-    console.error(e);
+  } catch (err) {
+    elFeed.innerHTML = "Gagal memuat histori event.";
+    console.error(err);
   }
 }
-filterEvent.onchange = terapkanFilterFeed;
 
-// ---------- Pasang Real-Time Listener Sekali Saat Halaman Dibuka ----------
-function pasangListener() {
-  kontrak.off("SertifikatDiterbitkan");
-  kontrak.off("SertifikatDicabut");
+filterEvent.addEventListener("change", muatFeed);
 
-  kontrak.on("SertifikatDiterbitkan", (nomorHash, namaPemilik, programStudi, mahasiswa, eventPayload) => {
-    const blockNum = eventPayload.log.blockNumber;
-    const teks = `🟢 <b>SertifikatDiterbitkan</b> — Pemilik: <b>${namaPemilik}</b> (${programStudi}) | Mahasiswa: ${mahasiswa.slice(0, 10)}...`;
-    tambahKeFeedAtas(teks, blockNum);
-  });
-
-  kontrak.on("SertifikatDicabut", (nomorHash, alasan, waktu, eventPayload) => {
-    const blockNum = eventPayload.log.blockNumber;
-    const teks = `🔴 <b>SertifikatDicabut</b> — Alasan: <b>${alasan}</b> | Waktu: ${new Date(Number(waktu) * 1000).toLocaleTimeString("id-ID")}`;
-    tambahKeFeedAtas(teks, blockNum);
-  });
-}
-
-// ---------- Lepas Listener Saat Halaman Ditutup/Reload ----------
 window.addEventListener("beforeunload", () => {
-  kontrak.off("SertifikatDiterbitkan");
-  kontrak.off("SertifikatDicabut");
-});
-
-// ---------- Pengecekan Awal Saat Halaman Dimuat ----------
-async function muatAman() {
-  try {
-    const net = await provider.getNetwork();
-    if (net.chainId !== 31337n) {
-      elStatus.innerText = "Pindah ke jaringan Hardhat Local dulu.";
-      return;
-    }
-    const admin = await kontrak.adminKampus();
-    elAdmin.innerText = admin;
-
-    await muatFeedSemua();
-    pasangListener();
-  } catch (e) {
-    elStatus.innerText = "Gagal membaca: cek alamat contract dan ABI.";
-    console.error(e);
+  if (kontrakBaca) {
+    kontrakBaca.removeAllListeners("SertifikatDiterbitkan");
+    kontrakBaca.removeAllListeners("SertifikatDicabut");
   }
-}
-
-muatAman();
+});
